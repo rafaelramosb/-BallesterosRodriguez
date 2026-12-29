@@ -35,7 +35,7 @@ window.NB_CONFIG = {
 
   // --- Naisa Style (app de asesoría de imagen) -----------------------------
   naisaStyle: {
-    url: "",                         // ← URL de la app en producción (ej. https://naisa-stylist.vercel.app)
+    url: "https://naisa-stylist.vercel.app", // app de asesoría de imagen
     name: "Naisa Style"
   },
 
