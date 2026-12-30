@@ -161,5 +161,14 @@ const X = { $, $$, esc, money, toast, modal, closeM, mn, dl, fdate, refresh, rer
 Object.assign(views, NBMods(X));
 
 /* arranque */
-NB.restore().then(ok => ok ? start() : login());
+/* enlace de recuperación de contraseña (llega con #access_token=...&type=recovery) */
+function recovery() {
+  const h = new URLSearchParams(location.hash.replace(/^#/, "")), tok = h.get("access_token");
+  if (h.get("error")) { history.replaceState(null, "", location.pathname); login(); setTimeout(() => toast("El enlace venció o ya se usó. Pulsa «Olvidé mi contraseña» para pedir otro."), 300); return true; }
+  if (h.get("type") !== "recovery" || !tok) return false;
+  $("#root").innerHTML = `<div class="login"><div class="mbox" style="display:block"><img src="assets/logo-br.jpg" alt="" style="height:70px;margin:0 auto 10px;mix-blend-mode:multiply"><h2 style="font-size:1.8rem">Crea tu nueva contraseña</h2><p style="color:var(--mute);margin:6px 0 18px">Mínimo 8 caracteres.</p><form id="rf" class="fg" style="grid-template-columns:1fr"><input class="in" name="a" type="password" placeholder="Nueva contraseña" minlength="8" required autocomplete="new-password"><input class="in" name="b" type="password" placeholder="Repite la contraseña" required autocomplete="new-password"><button class="btn block">Guardar contraseña</button></form></div></div>`;
+  $("#rf").onsubmit = async (e) => { e.preventDefault(); const f = e.target; if (f.a.value !== f.b.value) return toast("Las contraseñas no coinciden"); try { await NB.resetWithToken(tok, f.a.value); history.replaceState(null, "", location.pathname); NB.logout(); login(); setTimeout(() => toast("Contraseña actualizada. Ya puedes iniciar sesión."), 300); } catch (err) { toast(err.message); } };
+  return true;
+}
+if (!recovery()) NB.restore().then(ok => ok ? start() : login());
 })();
