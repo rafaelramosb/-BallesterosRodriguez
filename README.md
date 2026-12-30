@@ -35,3 +35,30 @@ Vercel: `vercel --prod` en esta carpeta (o arrastrar la carpeta a vercel.com/new
 - Sustituir productos y fotos de ejemplo por prendas reales.
 - Las rutas usan `#` (suficiente para lanzar); para SEO fuerte migrar a páginas por producto.
 - Seguridad: el PIN del modo local no es seguridad real; en producción use Supabase.
+
+---
+
+## Roles, usuarios y módulos del panel (v2)
+
+El panel (`/admin.html`) está dividido en módulos y cada persona entra con **su propio correo y contraseña**:
+
+| Rol | Módulos |
+|---|---|
+| Administrador | Todo + Usuarios y roles + Datos y respaldo |
+| Gestor de tienda | Productos e inventario, Pedidos, Citas, Contactos, Negocio y envíos |
+| Redes sociales | Reels y videos, Publicaciones (planificador), Canales y contacto |
+| Editor del sitio | Apariencia (colores, tipografía, logo), Portada y textos, Menú y páginas |
+| Personalizado | El administrador elige los módulos |
+
+Los permisos se aplican en la base de datos (políticas RLS con `has_module()`), no solo en la pantalla.
+
+### Primer administrador (una sola vez)
+1. Supabase → Authentication → Users → **Add user** (marca *Auto confirm*), con el correo del administrador.
+2. Supabase → SQL Editor:
+   ```sql
+   insert into public.staff (email, name, role) values ('correo@dominio.com', 'Nombre', 'administrador');
+   ```
+3. Entra a `/admin.html`. Desde **Usuarios y roles** el administrador crea al resto del equipo; la función `staff-admin` (carpeta `supabase/functions`) crea las cuentas de forma segura.
+
+### Migraciones
+`supabase/schema.sql` (base) → `supabase/migrations/002_roles_sitio.sql` (roles, páginas, publicaciones). Ambas ya están aplicadas en el proyecto `boutique-ballesteros`.

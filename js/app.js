@@ -5,7 +5,7 @@ const { esc, money } = NB;
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const jget = (k, d) => { try { return JSON.parse(localStorage.getItem("nbs_" + k)) || d; } catch (e) { return d; } };
 const jset = (k, v) => { try { localStorage.setItem("nbs_" + k, JSON.stringify(v)); } catch (e) {} };
-let ST = {}, P = [], M = [], cart = jget("cart", []), favs = jget("favs", []), coupon = jget("coupon", null);
+let ST = {}, P = [], M = [], PG = [], cart = jget("cart", []), favs = jget("favs", []), coupon = jget("coupon", null);
 const SEED = window.NB_SEED;
 const IC = { truck: '<svg viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 10h4l4 3v3h-8"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>', leaf: '<svg viewBox="0 0 24 24"><path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15"/><path d="M5 19c3-5 6-8 10-10"/></svg>', hand: '<svg viewBox="0 0 24 24"><path d="M6 12V6a1.5 1.5 0 0 1 3 0v5m0-6a1.5 1.5 0 0 1 3 0v6m0-5a1.5 1.5 0 0 1 3 0v6m0-3a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7c-3 0-4-1-6-4l-2-3a1.5 1.5 0 0 1 2-2l2 2"/></svg>', ruler: '<svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2m1-5 2 2m1-5 2 2"/></svg>', play: '<svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg>', heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/></svg>' };
 
@@ -20,10 +20,27 @@ let tt; const toast = (m) => { const t = $("#toast"); t.textContent = m; t.class
 const track = (ev, d) => { try { window.gtag && gtag("event", ev, d); window.fbq && fbq("track", ev === "purchase" ? "Purchase" : ev === "add_to_cart" ? "AddToCart" : "ViewContent", d && d.value ? { value: d.value, currency: "COP" } : {}); } catch (e) {} };
 const isCtg = (c) => /cartagena/i.test((c || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 
+/* ---------- apariencia editable (Admin → Apariencia / Menú) ---------- */
+const md = (s) => String(s || "").split(/\n{2,}/).map(b => { b = b.trim(); if (!b) return ""; if (/^# /.test(b)) return "<h2>" + esc(b.slice(2)) + "</h2>"; if (/^## /.test(b)) return "<h3>" + esc(b.slice(3)) + "</h3>"; if (/^- /m.test(b)) return "<ul>" + b.split("\n").filter(l => /^- /.test(l)).map(l => "<li>" + esc(l.slice(2)) + "</li>").join("") + "</ul>"; return "<p>" + esc(b).replace(/\n/g, "<br>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>") + "</p>"; }).join("");
+const em = (s) => esc(s).replace(/\*(.+?)\*/g, "<em>$1</em>");
+const routeOf = (h) => { const x = String(h).replace(/^#\/?/, ""); return /linea=medida/.test(x) ? "medida" : x.split(/[/?]/)[0]; };
+const safeHref = (h) => /^(#|https?:\/\/|mailto:|tel:)/i.test(h) ? h : "#/";
+function applySite() {
+  const S = ST.site || {}; NB.applyTheme(S);
+  const logo = S.logo || "assets/logo-br.jpg";
+  $$(".logo img").forEach(i => { i.src = logo; i.style.mixBlendMode = S.logoBlend === false ? "normal" : ""; });
+  const lb = $(".nav .logo b"); if (lb) lb.textContent = S.logoTitle || ST.brand.name; const ls = $(".nav .logo small"); if (ls) ls.textContent = S.logoSub || "";
+  const fav = $('link[rel="icon"]'); if (fav) fav.href = logo;
+  const items = (S.menu || []).filter(m => m.header !== false);
+  $("#menu").innerHTML = items.map(m => `<a href="${esc(safeHref(m.href))}" data-r="${esc(routeOf(m.href))}"${/^https?:/i.test(m.href) || m.newTab ? ' target="_blank" rel="noopener"' : ""}>${esc(m.label)}</a>`).join("");
+  $("#announce").textContent = S.announce || ("Envío gratis desde " + money(ST.shop.freeShippingFrom) + " · Hecho a mano en Cartagena · Empaque zero-waste");
+}
+
 /* ---------- carga ---------- */
 async function load() {
   ST = await NB.getSettings();
   await NB.ensureSeed();
+  PG = (await NB.list("pages")).filter(p => p.published !== false);
   P = (await NB.list("products")).filter(p => p.published !== false);
   M = (await NB.list("media")).filter(m => m.published !== false).sort((a, b) => (a.order || 99) - (b.order || 99));
 }
@@ -65,12 +82,12 @@ const pages = {};
 pages.home = () => {
   const feat = P.filter(p => p.featured).slice(0, 8), news = P.filter(p => p.isNew).slice(0, 4);
   const reels = M.filter(m => m.placement === "reel" || m.kind === "instagram");
-  const L = SEED.lines;
+  const L = SEED.lines, HR = Object.assign({}, (window.NB_CONFIG.site || {}).hero, (ST.site || {}).hero);
   return `
-<section class="hero"><div class="wrap"><div class="reveal"><span class="eyebrow">Colección ${esc(ST.brand.author)} · Cartagena de Indias</span>
-<h1>Alta costura <em>con alma</em>, hecha a mano en el Caribe</h1><p>Prendas de autor, moda circular y cápsulas resort creadas en nuestro atelier de Cartagena. Cada pieza tiene historia, trazabilidad y un empaque que cuida el planeta.</p>
-<div class="ctas"><a class="btn" href="#/tienda">Comprar ahora</a><a class="btn ghost" href="#/citas">Agenda tu cita en el atelier</a></div></div>
-<div class="herowrap reveal"><div class="arch"><img src="assets/campana-vestido-cola.jpg" alt="Vestido de lino de la colección Naisa Cristina en un balcón de Cartagena" fetchpriority="high"></div><div class="stamp">Hecho a mano<br>en el Caribe</div>
+<section class="hero"><div class="wrap"><div class="reveal"><span class="eyebrow">${esc(HR.eyebrow || "Colección " + ST.brand.author + " · Cartagena de Indias")}</span>
+<h1>${em(HR.title)}</h1><p>${esc(HR.text)}</p>
+<div class="ctas"><a class="btn" href="#/tienda">${esc(HR.cta1)}</a><a class="btn ghost" href="#/citas">${esc(HR.cta2)}</a></div></div>
+<div class="herowrap reveal"><div class="arch"><img src="${esc(HR.image)}" alt="Colección ${esc(ST.brand.author)}" fetchpriority="high"></div><div class="stamp">Hecho a mano<br>en el Caribe</div>
 <div class="tagc"><img src="assets/label-nc.jpg" alt=""><div><b>${esc(ST.brand.author)}</b><span>Alta costura de autor</span></div></div></div></div>
 <div class="wrap"><div class="trust"><div>${IC.hand}<p><b>Hecho a mano</b><span>Atelier en Cartagena</span></p></div><div>${IC.leaf}<p><b>Moda circular</b><span>Empaque zero-waste</span></p></div><div>${IC.ruler}<p><b>A tu medida</b><span>Pruebas presenciales</span></p></div><div>${IC.truck}<p><b>Envíos a Colombia</b><span>Gratis desde ${money(ST.shop.freeShippingFrom)}</span></p></div></div></div></section>
 
@@ -155,6 +172,8 @@ function ldProduct(p) {
   $("#ld").textContent = JSON.stringify(o).replace(/</g, "\\u003c");
 }
 
+pages.p = (slug) => { const g = PG.find(x => x.slug === slug); if (!g) return `<div class="wrap" style="padding:80px 24px;text-align:center"><h1>Página no encontrada</h1><p class="lead" style="margin:14px auto 24px">Esta página no existe o ya no está disponible.</p><a class="btn" href="#/">Volver al inicio</a></div>`;
+  return `<article class="wrap" style="padding:48px 24px 90px;max-width:820px"><h1 style="font-size:clamp(2.2rem,5vw,3.4rem);margin-bottom:22px">${esc(g.title)}</h1>${g.image ? `<img src="${esc(g.image)}" alt="" style="border-radius:var(--r);margin-bottom:26px;width:100%;max-height:460px;object-fit:cover">` : ""}<div class="rich">${md(g.body)}</div></article>`; };
 pages.reels = () => `<div class="wrap" style="padding-top:40px"><span class="eyebrow">Reels &amp; Film</span><h1 style="font-size:clamp(2.2rem,5vw,3.6rem)">El atelier y la boutique, en movimiento</h1><p class="lead" style="margin:12px 0 34px">Novedades de la tienda física, procesos de confección y detalles hechos a mano.</p>
 ${M.some(m => m.placement === "film") ? film() : ""}<div style="margin-top:44px">${M.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">${M.map(m => `<div style="display:grid">${mediaCard(m).replace('class="reel"', 'class="reel" style="flex:none"')}</div>`).join("")}</div>` : `<div class="empty"><h3>Próximamente</h3><p>Muy pronto publicaremos nuestros reels.</p></div>`}</div>
 ${ST.brand.instagram ? `<p style="margin:34px 0 80px;text-align:center"><a class="btn gold" target="_blank" rel="noopener" href="https://instagram.com/${esc(ST.brand.instagram)}">Seguir @${esc(ST.brand.instagram)} en Instagram</a></p>` : `<div style="height:80px"></div>`}</div>`;
@@ -202,14 +221,14 @@ pages.politicas = (k) => {
 };
 
 /* ---------- footer ---------- */
+const DEF_ROUTES = ["tienda", "medida", "reels", "atelier", "naisa-style", "citas", "contacto"];
 function footer() {
-  const b = ST.brand;
-  $("#ft").innerHTML = `<div class="wrap"><div class="cols"><div><a class="logo" href="#/"><img src="assets/logo-br.jpg" alt="" style="height:56px;border-radius:8px"><span><b>${esc(b.name)}</b><small style="color:var(--gold-l)">Cartagena de Indias</small></span></a><p style="margin-top:16px;max-width:34ch">Alta costura de autor, moda circular y cápsula resort. Hecho a mano en el Caribe.</p></div>
+  const b = ST.brand, S = ST.site || {};
+  $("#ft").innerHTML = `<div class="wrap"><div class="cols"><div><a class="logo" href="#/"><img src="${esc(S.logo || "assets/logo-br.jpg")}" alt="" style="height:56px;border-radius:8px"><span><b>${esc(b.name)}</b><small style="color:var(--gold-l)">Cartagena de Indias</small></span></a><p style="margin-top:16px;max-width:34ch">${esc(S.footerText || "")}</p></div>
 <div><h4>Tienda</h4><a href="#/tienda">Toda la colección</a><a href="#/tienda?linea=reinventada">Prenda Reinventada</a><a href="#/tienda?linea=medida">Alta Costura a Medida</a><a href="#/tienda?linea=resort">Cápsula Resort</a></div>
-<div><h4>Marca</h4><a href="#/atelier">El atelier</a><a href="#/reels">Reels &amp; Film</a><a href="#/naisa-style">${esc(ST.naisaStyle.name)}</a><a href="#/citas">Agenda tu cita</a><a href="#/contacto">Contacto</a></div>
-<div><h4>Ayuda</h4><a href="#/politicas/envios">Envíos</a><a href="#/politicas/cambios">Cambios y devoluciones</a><a href="#/politicas/privacidad">Privacidad</a><a href="#/politicas/terminos">Términos</a>${b.instagram ? `<a target="_blank" rel="noopener" href="https://instagram.com/${esc(b.instagram)}">Instagram @${esc(b.instagram)}</a>` : ""}${b.facebook ? `<a target="_blank" rel="noopener" href="${esc(b.facebook)}">Facebook</a>` : ""}${b.tiktok ? `<a target="_blank" rel="noopener" href="https://tiktok.com/@${esc(b.tiktok)}">TikTok</a>` : ""}</div></div>
+<div><h4>Marca</h4><a href="#/atelier">El atelier</a><a href="#/reels">Reels &amp; Film</a><a href="#/naisa-style">${esc(ST.naisaStyle.name)}</a><a href="#/citas">Agenda tu cita</a><a href="#/contacto">Contacto</a>${(S.menu || []).filter(m => m.footer && !DEF_ROUTES.includes(routeOf(m.href))).map(m => `<a href="${esc(safeHref(m.href))}"${/^https?:/i.test(m.href) ? ' target="_blank" rel="noopener"' : ""}>${esc(m.label)}</a>`).join("")}</div>
+<div><h4>Ayuda</h4><a href="#/politicas/envios">Envíos</a><a href="#/politicas/cambios">Cambios y devoluciones</a><a href="#/politicas/privacidad">Privacidad</a><a href="#/politicas/terminos">Términos</a>${b.instagram ? `<a target="_blank" rel="noopener" href="https://instagram.com/${esc(b.instagram)}">Instagram @${esc(b.instagram)}</a>` : ""}${b.facebook ? `<a target="_blank" rel="noopener" href="${esc(b.facebook)}">Facebook</a>` : ""}${b.tiktok ? `<a target="_blank" rel="noopener" href="https://tiktok.com/@${esc(b.tiktok)}">TikTok</a>` : ""}${b.youtube ? `<a target="_blank" rel="noopener" href="${esc(/^https?:/.test(b.youtube) ? b.youtube : "https://youtube.com/@" + b.youtube)}">YouTube</a>` : ""}</div></div>
 <div class="leg">© ${new Date().getFullYear()} ${esc(b.legal)}${b.nit ? " · NIT " + esc(b.nit) : ""} · ${esc(b.address || b.city)} · <a href="admin.html" style="display:inline;opacity:.6">Admin</a></div></div>`;
-  $("#announce").textContent = "Envío gratis desde " + money(ST.shop.freeShippingFrom) + " · Hecho a mano en Cartagena · Empaque zero-waste";
   const w = wa("Hola, quiero información de la boutique."); const f = $("#wafab"); if (w) { f.href = w; f.hidden = false; }
 }
 
@@ -332,7 +351,7 @@ function route() { const h = location.hash.replace(/^#\/?/, ""), [path, qs] = h.
 function render() {
   const r = route(); closeAll(); $("#sbar").classList.remove("open"); $("#menu").classList.remove("open");
   sel = { size: "", color: "", qty: 1 }; qz = {};
-  const fn = pages[r.name] || pages.home; document.title = r.name === "home" ? "Boutique Ballesteros Rodríguez · Alta costura de autor Naisa Cristina · Cartagena" : (r.name[0].toUpperCase() + r.name.slice(1)).replace("-", " ") + " · " + ST.brand.name;
+  const fn = pages[r.name] || pages.home; const cp = r.name === "p" ? PG.find(x => x.slug === r.arg) : null; document.title = cp ? cp.title + " · " + ST.brand.name : r.name === "home" ? "Boutique Ballesteros Rodríguez · Alta costura de autor Naisa Cristina · Cartagena" : (r.name[0].toUpperCase() + r.name.slice(1)).replace("-", " ") + " · " + ST.brand.name;
   $("#ld").textContent = ""; $("#app").innerHTML = fn(r.name === "tienda" ? r.q : r.arg);
   $$("#menu a").forEach(a => a.classList.toggle("on", a.dataset.r === r.name && !(a.dataset.r === "tienda" && r.q.get("linea") === "medida") || (a.dataset.r === "medida" && r.q.get("linea") === "medida")));
   window.scrollTo(0, 0); badges();
@@ -340,7 +359,7 @@ function render() {
 }
 window.addEventListener("hashchange", render);
 (async function init() {
-  await load(); footer(); renderCart();
+  await load(); applySite(); footer(); renderCart();
   if (ST.analytics.ga4) { const s = document.createElement("script"); s.async = true; s.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(ST.analytics.ga4); document.head.appendChild(s); window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); }; gtag("js", new Date()); gtag("config", ST.analytics.ga4); }
   if (ST.analytics.metaPixel) { !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = "2.0"; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js"); fbq("init", ST.analytics.metaPixel); fbq("track", "PageView"); }
   render();

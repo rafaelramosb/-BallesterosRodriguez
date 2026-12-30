@@ -2,7 +2,7 @@
 "use strict";
 const { esc, money } = NB; const SEED = NB_SEED;
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
-let ST, P = [], O = [], AP = [], MD = [], LD = [], tab = "resumen", q = "";
+let ST, P = [], O = [], AP = [], MD = [], LD = [], PG = [], SP = [], tab = "resumen", q = "";
 const toast = (m) => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2800); };
 const modal = (h) => { $("#mbox").innerHTML = `<button class="xb" onclick="document.getElementById('modal').classList.remove('open')" aria-label="Cerrar">×</button>` + h; $("#modal").classList.add("open"); };
 const closeM = () => $("#modal").classList.remove("open");
@@ -13,14 +13,19 @@ const total = (p) => p.madeToMeasure ? 99 : Object.values(p.stock || {}).reduce(
 const dl = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: type || "text/plain" })); a.download = name; a.click(); };
 const csv = (rows) => "\ufeff" + rows.map(r => r.map(c => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(",")).join("\n");
 
-async function loadAll() { await NB.ensureSeed(); ST = await NB.getSettings(); [P, O, AP, MD, LD] = await Promise.all(["products", "orders", "appointments", "media", "leads"].map(c => NB.list(c))); }
+async function loadAll() {
+  await NB.ensureSeed(); ST = await NB.getSettings();
+  const g = (m, c) => NB.can(m) ? NB.list(c) : Promise.resolve([]);
+  [P, O, AP, LD, MD, SP, PG] = await Promise.all([NB.list("products"), g("tienda", "orders"), g("tienda", "appointments"), g("tienda", "leads"), g("redes", "media"), g("redes", "social_posts"), NB.list("pages")]);
+}
 
 /* ---------- login ---------- */
 function login() {
   const remote = NB.remote, first = !remote && !NB.hasPin();
-  $("#root").innerHTML = `<div class="login"><div class="mbox" style="display:block"><img src="assets/logo-br.jpg" alt="" style="height:70px;margin:0 auto 10px;mix-blend-mode:multiply"><h2 style="font-size:1.8rem">Administración</h2><p style="color:var(--mute);margin:6px 0 18px">${remote ? "Ingresa con tu cuenta de administrador." : first ? "Primera vez: crea un PIN (mínimo 6 caracteres) para proteger el panel." : "Ingresa tu PIN."}</p>
+  $("#root").innerHTML = `<div class="login"><div class="mbox" style="display:block"><img src="assets/logo-br.jpg" alt="" style="height:70px;margin:0 auto 10px;mix-blend-mode:multiply"><h2 style="font-size:1.8rem">Administración</h2><p style="color:var(--mute);margin:6px 0 18px">${remote ? "Ingresa con tu correo y contraseña." : first ? "Primera vez: crea un PIN (mínimo 6 caracteres) para proteger el panel." : "Ingresa tu PIN."}</p>
 <form id="lf" class="fg" style="grid-template-columns:1fr">${remote ? `<input class="in" name="a" type="email" placeholder="Correo" required autocomplete="username">` : ""}<input class="in" name="b" type="password" placeholder="${remote ? "Contraseña" : "PIN"}" required minlength="${first ? 6 : 1}" autocomplete="${first ? "new-password" : "current-password"}">${first ? `<input class="in" name="c" type="password" placeholder="Repite el PIN" required>` : ""}<button class="btn block">${first ? "Crear PIN y entrar" : "Entrar"}</button></form>
-${!remote ? `<p class="banner" style="margin-top:16px;text-align:left"><b>Modo local.</b> El PIN solo protege este navegador; no es seguridad real. Para producción conecta Supabase (ver README).</p>` : ""}<p style="margin-top:12px"><a href="index.html" style="text-decoration:underline;font-size:.9rem">← Volver a la tienda</a></p></div></div>`;
+${!remote ? `<p class="banner" style="margin-top:16px;text-align:left"><b>Modo local.</b> El PIN solo protege este navegador; no es seguridad real. Para producción conecta Supabase (ver README).</p>` : ""}<p style="margin-top:12px">${remote ? `<a href="#" id="fg" style="text-decoration:underline;font-size:.9rem">Olvidé mi contraseña</a> · ` : ""}<a href="index.html" style="text-decoration:underline;font-size:.9rem">← Volver a la tienda</a></p></div></div>`;
+  const fg = $("#fg"); if (fg) fg.onclick = async (e) => { e.preventDefault(); const em = ($("#lf").a.value || "").trim(); if (!em) return toast("Escribe tu correo arriba y vuelve a pulsar"); try { await NB.recover(em); toast("Si el correo existe, recibirás un enlace para crear una nueva contraseña"); } catch (err) { toast(err.message); } };
   $("#lf").onsubmit = async (e) => { e.preventDefault(); const f = e.target; try { if (first) { if (f.b.value !== f.c.value) throw new Error("Los PIN no coinciden"); await NB.setPin(f.b.value); } else await NB.login(remote ? f.a.value : f.b.value, f.b.value); start(); } catch (err) { toast(err.message); } };
 }
 
@@ -28,18 +33,21 @@ ${!remote ? `<p class="banner" style="margin-top:16px;text-align:left"><b>Modo l
 async function start() { await loadAll(); shell(); }
 function shell() {
   const pend = O.filter(o => o.status === "nuevo").length, pc = AP.filter(a => a.status === "pendiente").length;
-  const T = [["resumen", "Resumen"], ["productos", "Productos e inventario"], ["pedidos", "Pedidos", pend], ["citas", "Citas", pc], ["medios", "Reels y videos"], ["clientes", "Suscriptores y contactos"], ["ajustes", "Ajustes"]];
-  $("#root").innerHTML = `<div class="ad"><aside class="side"><a class="logo" href="index.html"><img src="assets/logo-br.jpg" alt=""><span><b>Admin</b><small>Ballesteros Rodríguez</small></span></a>${T.map(([k, l, n]) => `<button class="t ${tab === k ? "on" : ""}" data-t="${k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}<button class="t" onclick="window.open('index.html','_blank')">Ver tienda ↗</button><button class="t" id="lo">Salir</button></aside><main class="mn" id="mn"></main></div>`;
+  const G = [[null, [["resumen", "Resumen"]]], ["Tienda", [["productos", "Productos e inventario", 0, "tienda"], ["pedidos", "Pedidos", pend, "tienda"], ["citas", "Citas", pc, "tienda"], ["clientes", "Suscriptores y contactos", 0, "tienda"], ["negocio", "Negocio y envíos", 0, "tienda"]]], ["Redes sociales", [["medios", "Reels y videos", 0, "redes"], ["publicaciones", "Publicaciones", 0, "redes"], ["canales", "Canales y contacto", 0, "redes"]]], ["Sitio web", [["apariencia", "Apariencia", 0, "sitio"], ["portada", "Portada y textos", 0, "sitio"], ["menu", "Menú y páginas", 0, "sitio"]]], ["Biblioteca", [["archivos", "Archivos", 0, "files"]]], ["Administración", [["usuarios", "Usuarios y roles", 0, "admin"], ["datos", "Datos y respaldo", 0, "admin"]]], [null, [["cuenta", "Mi cuenta"]]]];
+  const ok = (m) => !m || (m === "admin" ? NB.isAdmin() : m === "files" ? ["tienda", "redes", "sitio"].some(NB.can) : NB.can(m));
+  const T = G.map(([h, ts]) => [h, ts.filter(t => ok(t[3]))]).filter(g => g[1].length);
+  if (!T.some(g => g[1].some(t => t[0] === tab))) tab = "resumen";
+  $("#root").innerHTML = `<div class="ad"><aside class="side"><a class="logo" href="index.html"><img src="assets/logo-br.jpg" alt=""><span><b>Admin</b><small>${esc(NB.me().name)}</small></span></a>${T.map(([h, ts]) => (h ? `<div class="sh">${h}</div>` : "") + ts.map(([k, l, n]) => `<button class="t ${tab === k ? "on" : ""}" data-t="${k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")).join("")}<button class="t" onclick="window.open('index.html','_blank')">Ver tienda ↗</button><button class="t" id="lo">Cerrar sesión</button></aside><main class="mn" id="mn"></main></div>`;
   $$("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; q = ""; shell(); }); $("#lo").onclick = () => { NB.logout(); login(); };
-  $("#mn").innerHTML = (!NB.remote ? `<div class="banner"><b>Modo local:</b> lo que cambies aquí solo se ve en este navegador y los pedidos de clientes en otros dispositivos <b>no llegan</b> a este panel. Para publicar en producción conecta Supabase (README, paso 2). Mientras tanto los pedidos llegan por WhatsApp.</div>` : "") + (!ST.brand.whatsapp ? `<div class="banner">Falta configurar el <b>WhatsApp</b> del negocio. Ve a <a href="#" data-go="ajustes" style="text-decoration:underline">Ajustes</a>.</div>` : "");
-  $$("[data-go]").forEach(a => a.onclick = (e) => { e.preventDefault(); tab = a.dataset.go; shell(); });
-  views[tab]();
+  $("#mn").innerHTML = (!NB.remote ? `<div class="banner"><b>Modo local:</b> lo que cambies aquí solo se ve en este navegador y los pedidos de clientes en otros dispositivos <b>no llegan</b> a este panel. Para publicar en producción conecta Supabase (README, paso 2). Mientras tanto los pedidos llegan por WhatsApp.</div>` : "") + (!ST.brand.whatsapp && NB.can("redes") ? `<div class="banner">Falta configurar el <b>WhatsApp</b> del negocio. Ve a <a href="#" data-go="canales" style="text-decoration:underline">Canales y contacto</a>.</div>` : "");
+  Promise.resolve(views[tab]()).then(() => $$("[data-go]").forEach(a => a.onclick = (e) => { e.preventDefault(); tab = a.dataset.go; shell(); }));
 }
 const mn = (h) => $("#mn").insertAdjacentHTML("beforeend", h);
 const views = {};
 
 /* ---------- resumen ---------- */
 views.resumen = () => {
+  if (!NB.can("tienda")) { const m = NB.me(); mn(`<h1>Hola, ${esc((m.name || "").split(" ")[0])}</h1><p class="lead" style="margin:8px 0 18px">Elige un módulo en el menú de la izquierda para empezar.</p><div class="cards">${NB.can("redes") ? `<div class="kpi"><small>Reels y videos</small><b>${MD.length}</b></div><div class="kpi"><small>Publicaciones por publicar</small><b>${SP.filter(p => p.status !== "publicado").length}</b></div>` : ""}${NB.can("sitio") ? `<div class="kpi"><small>Páginas propias</small><b>${PG.length}</b></div>` : ""}</div>`); return; }
   const now = Date.now(), v = O.filter(o => o.status !== "cancelado"), m30 = v.filter(o => now - new Date(o.createdAt) < 30 * 864e5), rev = m30.reduce((a, o) => a + o.total, 0);
   const low = P.filter(p => !p.madeToMeasure && total(p) <= (ST.shop.lowStock || 3));
   const days = [...Array(7)].map((_, i) => { const d = new Date(now - (6 - i) * 864e5), k = d.toDateString(); return { l: d.toLocaleDateString("es-CO", { weekday: "short" }), v: v.filter(o => new Date(o.createdAt).toDateString() === k).reduce((a, o) => a + o.total, 0) }; }), mx = Math.max(1, ...days.map(d => d.v));
@@ -93,15 +101,10 @@ function prodForm(p) {
     try { await NB.save("products", p); closeM(); await refresh(); toast("Producto guardado"); } catch (err) { toast(err.message); } };
 }
 async function uploadImage(file) {
-  if (NB.remote) { try { return await storageUpload(file, true); } catch (e) { console.warn(e); } }
+  if (NB.remote) return NB.upload(file, true);
   return NB.fileToDataURL(file, 1000, .82);
 }
-async function storageUpload(file, isImg) {
-  const S = NB_CONFIG.supabase, tok = sessionStorage.getItem("nb_tok"), name = Date.now() + "-" + file.name.replace(/[^\w.-]/g, "_");
-  const body = isImg ? await (await fetch(await NB.fileToDataURL(file, 1400, .85))).blob() : file;
-  const r = await fetch(S.url + "/storage/v1/object/media/" + name, { method: "POST", headers: { apikey: S.anonKey, Authorization: "Bearer " + tok, "Content-Type": isImg ? "image/jpeg" : file.type }, body });
-  if (!r.ok) throw new Error("No se pudo subir el archivo (¿creaste el bucket 'media'? ver README)"); return S.url + "/storage/v1/object/public/media/" + name;
-}
+async function storageUpload(file, isImg) { return NB.upload(file, isImg); }
 
 /* ---------- pedidos ---------- */
 function ordersTable(arr) {
@@ -116,8 +119,9 @@ function orderView(o) {
 <div class="fg" style="margin:16px 0"><div><b>Cliente</b><br>${esc(o.customer.name)}<br>${esc(o.customer.phone)}<br>${esc(o.customer.email)}</div><div><b>Entrega</b><br>${o.delivery.type === "recoger" ? "Recoge en atelier" : esc(o.delivery.address) + "<br>" + esc(o.delivery.city) + ", " + esc(o.delivery.dept)}</div></div>
 <table class="tb"><tr><th>Producto</th><th>Talla</th><th>Cant.</th><th>Subtotal</th></tr>${o.items.map(i => `<tr><td>${esc(i.name)}<br><small>${esc(i.sku || "")} ${esc(i.note || "")}</small></td><td>${esc(i.size)}</td><td>${i.qty}</td><td>${money(i.price * i.qty)}</td></tr>`).join("")}</table>
 <div style="text-align:right;margin:12px 0">Subtotal ${money(o.subtotal)}${o.discount ? " · Descuento −" + money(o.discount) + " (" + esc(o.coupon) + ")" : ""} · Envío ${money(o.shipping || 0)}<br><b style="font-size:1.3rem;font-family:var(--serif)">Total ${money(o.total)}</b></div>
-${o.notes ? `<p class="note">Notas: ${esc(o.notes)}</p>` : ""}<div class="tools"><select class="in" id="os" style="max-width:200px">${STAT.map(s => `<option ${o.status === s ? "selected" : ""}>${s}</option>`).join("")}</select><button class="btn" id="osv">Guardar estado</button>${wl ? `<a class="btn wa" target="_blank" rel="noopener" href="${wl}">WhatsApp cliente</a>` : ""}<button class="btn ghost" onclick="window.print()">Imprimir</button></div>
+${o.notes ? `<p class="note">Notas: ${esc(o.notes)}</p>` : ""}<div class="tools"><select class="in" id="os" style="max-width:200px">${STAT.map(s => `<option ${o.status === s ? "selected" : ""}>${s}</option>`).join("")}</select><button class="btn" id="osv">Guardar estado</button>${wl ? `<a class="btn wa" target="_blank" rel="noopener" href="${wl}">WhatsApp cliente</a>` : ""}<button class="btn ghost" onclick="window.print()">Imprimir</button>${NB.isAdmin() ? `<button class="btn ghost" id="odel">Eliminar pedido</button>` : ""}</div>
 <p style="font-size:.82rem;color:var(--mute)">${o.stockApplied ? "Stock ya descontado." : "Al pasar a «pagado» o posterior se descuenta el stock automáticamente."}</p>`);
+  const od = $("#odel"); if (od) od.onclick = async () => { if (confirm("¿Eliminar este pedido definitivamente? (úsalo solo para pedidos de prueba)")) { await NB.remove("orders", o.id); closeM(); await refresh(); toast("Pedido eliminado"); } };
   $("#osv").onclick = async () => { const ns = $("#os").value; o.status = ns;
     if (!o.stockApplied && ["pagado", "en confección", "enviado", "entregado"].includes(ns)) { for (const it of o.items) { const p = P.find(x => x.id === it.pid); if (p && !p.madeToMeasure && p.stock && it.size in p.stock) { p.stock[it.size] = Math.max(0, (+p.stock[it.size] || 0) - it.qty); await NB.save("products", p); } } o.stockApplied = true; }
     if (o.stockApplied && ns === "cancelado") { for (const it of o.items) { const p = P.find(x => x.id === it.pid); if (p && !p.madeToMeasure && p.stock && it.size in p.stock) { p.stock[it.size] = (+p.stock[it.size] || 0) + it.qty; await NB.save("products", p); } } o.stockApplied = false; }
@@ -151,26 +155,11 @@ function mediaForm(m) {
     try { await NB.save("media", m); closeM(); await refresh(); toast("Guardado"); } catch (err) { toast(err.message); } };
 }
 
-/* ---------- ajustes ---------- */
-views.ajustes = () => {
-  const b = ST.brand, s = ST.shop, c = Object.entries(s.coupons || {}).map(([k, v]) => k + "=" + v).join("\n");
-  const I = (id, l, v, ph) => `<div class="fl"><label for="${id}">${l}</label><input class="in" id="${id}" value="${esc(v)}" placeholder="${esc(ph || "")}"></div>`;
-  mn(`<h1>Ajustes</h1><form id="sf"><h2>Negocio</h2><div class="fg">${I("s_name", "Nombre comercial", b.name)}${I("s_legal", "Razón social", b.legal)}${I("s_nit", "NIT", b.nit, "Obligatorio en tiendas online")}${I("s_addr", "Dirección del atelier", b.address)}${I("s_hours", "Horario", b.hours)}${I("s_email", "Correo", b.email)}${I("s_wa", "WhatsApp (solo dígitos, con 57)", b.whatsapp, "573001234567")}${I("s_ig", "Instagram (sin @)", b.instagram)}${I("s_fb", "Facebook (URL)", b.facebook)}${I("s_tt", "TikTok (sin @)", b.tiktok)}<div class="fl full"><label for="s_bio">Biografía de la fundadora (se muestra en la portada)</label><textarea class="in" id="s_bio" rows="3">${esc(ST.founderBio || "")}</textarea></div></div>
-<h2>Tienda y envíos</h2><div class="fg">${I("s_free", "Envío gratis desde (COP)", s.freeShippingFrom)}${I("s_flat", "Envío nacional (COP)", s.shippingFlat)}${I("s_ctg", "Envío Cartagena (COP)", s.shippingCartagena)}${I("s_low", "Alerta de stock bajo", s.lowStock)}<div class="fl full"><label for="s_cp">Cupones (uno por línea: CODIGO=porcentaje)</label><textarea class="in" id="s_cp" rows="3">${esc(c)}</textarea></div>${I("s_pl", "Enlace de pago en línea (Wompi, Mercado Pago, ePayco)", s.paymentLink, "https://checkout.wompi.co/l/XXXX")}${I("s_pll", "Texto del botón de pago", s.paymentLabel)}</div>
-<h2>Naisa Style</h2><div class="fg">${I("s_nsu", "URL de la app", ST.naisaStyle.url, "https://tu-app.vercel.app")}${I("s_nsn", "Nombre", ST.naisaStyle.name)}</div>
-<h2>Analítica</h2><div class="fg">${I("s_ga", "Google Analytics 4 (G-XXXX)", ST.analytics.ga4)}${I("s_px", "Meta Pixel ID", ST.analytics.metaPixel)}</div><p style="margin-top:20px"><button class="btn">Guardar ajustes</button></p></form>
-<h2>Datos y respaldo</h2><div class="tools"><button class="btn ghost" id="bk">Descargar respaldo (JSON)</button><label class="btn ghost" style="cursor:pointer">Restaurar respaldo<input type="file" id="rs" accept="application/json" hidden></label>${NB.remote ? `<button class="btn ghost" id="ld">Cargar datos de ejemplo</button>` : `<button class="btn ghost" id="rst">Restablecer datos locales</button>`}</div>
-${!NB.remote ? `<h2>Cambiar PIN</h2><form id="pn" class="tools"><input class="in" type="password" id="np1" placeholder="Nuevo PIN (mín. 6)" minlength="6" required><button class="btn ghost">Cambiar</button></form>` : ""}`);
-  $("#sf").onsubmit = async (e) => { e.preventDefault(); const v = (id) => $("#" + id).value.trim(), cp = {}; v("s_cp").split("\n").forEach(l => { const [k, n] = l.split("="); if (k && +n) cp[k.trim().toUpperCase()] = +n; });
-    const n = { founderBio: $("#s_bio").value.trim(), brand: { name: v("s_name"), legal: v("s_legal"), nit: v("s_nit"), address: v("s_addr"), hours: v("s_hours"), email: v("s_email"), whatsapp: v("s_wa").replace(/\D/g, ""), instagram: v("s_ig").replace("@", ""), facebook: v("s_fb"), tiktok: v("s_tt").replace("@", "") }, shop: { freeShippingFrom: +v("s_free") || 0, shippingFlat: +v("s_flat") || 0, shippingCartagena: +v("s_ctg") || 0, lowStock: +v("s_low") || 3, coupons: cp, paymentLink: v("s_pl"), paymentLabel: v("s_pll") }, naisaStyle: { url: v("s_nsu"), name: v("s_nsn") || "Naisa Style" }, analytics: { ga4: v("s_ga"), metaPixel: v("s_px") } };
-    try { await NB.saveSettings(n); ST = await NB.getSettings(); toast("Ajustes guardados"); } catch (err) { toast(err.message); } };
-  $("#bk").onclick = async () => dl("respaldo-boutique-" + new Date().toISOString().slice(0, 10) + ".json", JSON.stringify(await NB.exportAll(), null, 1), "application/json");
-  $("#rs").onchange = async (e) => { try { await NB.importAll(JSON.parse(await e.target.files[0].text())); await refresh(); toast("Respaldo restaurado"); } catch (err) { toast("Archivo inválido"); } };
-  const ld = $("#ld"); if (ld) ld.onclick = async () => { for (const p of NB_SEED.products) await NB.save("products", Object.assign({}, p)); for (const m of NB_SEED.media) await NB.save("media", Object.assign({}, m)); await refresh(); toast("Datos de ejemplo cargados"); };
-  const rst = $("#rst"); if (rst) rst.onclick = () => { if (confirm("Se borrarán productos, pedidos y ajustes de ESTE navegador. ¿Continuar?")) { NB.wipeLocal(); location.reload(); } };
-  const pn = $("#pn"); if (pn) pn.onsubmit = async (e) => { e.preventDefault(); await NB.setPin($("#np1").value); toast("PIN actualizado"); e.target.reset(); };
-};
+/* ---------- módulos nuevos ---------- */
+const X = { $, $$, esc, money, toast, modal, closeM, mn, dl, fdate, refresh, rerender: () => shell(), reloadST: async () => { ST = await NB.getSettings(); },
+  get ST() { return ST; }, get P() { return P; }, get MD() { return MD; }, get PG() { return PG; }, get SP() { return SP; } };
+Object.assign(views, NBMods(X));
 
 /* arranque */
-if (NB.isAdmin()) start(); else login();
+NB.restore().then(ok => ok ? start() : login());
 })();
